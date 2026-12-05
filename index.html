@@ -117,6 +117,7 @@ body:has(#login:not(.hidden)) .container{min-height:100vh;min-height:100dvh;disp
     <div id="refreshErrorResults" class="hidden" aria-live="polite" style="margin-bottom:16px"></div>
 
     <div id="metrics" class="metrics"></div>
+    <div id="classificationCoverage" class="muted" style="font-size:12px;line-height:1.5;margin:-4px 0 14px" aria-live="polite"></div>
     <div id="health" class="health-grid"></div>
 
     <div class="card search-card">
@@ -204,7 +205,7 @@ body:has(#login:not(.hidden)) .container{min-height:100vh;min-height:100dvh;disp
     </div>
 
     <section class="section">
-      <div class="section-head"><h2>Requieren atención</h2><span id="reviewCount" class="count">0</span></div>
+      <div class="section-head"><h2>Registros operativos pendientes</h2><span id="reviewCount" class="count">0</span></div>
       <div class="filters">
         <input id="filterText" class="input" placeholder="Filtrar por orden, evento o motivo…" oninput="renderReviews()" />
         <select id="filterType" class="input" onchange="renderReviews()"><option value="all">Todos los motivos</option><option value="telefono">Teléfono</option><option value="transicion">Transición</option><option value="creacion">Creación / proxy</option><option value="regla">Sin regla</option><option value="otros">Otros</option></select>
@@ -234,6 +235,7 @@ const API_RYR_REVERSE = "https://ruonmntlrtrtbmvzbnik.supabase.co/functions/v1/r
 let PASSWORD = "";
 let REVIEWS = [];
 let DASHBOARD = null;
+let CLASSIFIED_PANEL = {UES:null,RYR:null};
 let CURRENT_DETAIL = null;
 let CURRENT_METRIC_ROW = null;
 let PUBLIC_COUNTS = {UES:null,RYR:null};
@@ -447,19 +449,14 @@ async function consultarConteo(){
   const uRev=num(u.revisionPendiente??u.count),uErr=num(u.erroresPendientes??u.errores24h);
   const rRev=num(r.revisionPendiente??r.count),rErr=num(r.erroresPendientes??r.errores24h);
   const revisiones=uRev+rRev,errores=uErr+rErr,total=revisiones+errores;
-  const detalle=`UES: ${uRev} revisión${uRev===1?"":"es"} / ${uErr} error${uErr===1?"":"es"} · RyR: ${rRev} revisión${rRev===1?"":"es"} / ${rErr} error${rErr===1?"":"es"}`;
-
-  if(total===0){
-    el.innerHTML=`<div class="alert ok">✓ Sin revisiones pendientes ni errores activos<br><span style="font-size:11px">${detalle}</span></div>`;
-  }else{
-    el.innerHTML=`<div class="alert warn">${revisiones?`⚠ ${revisiones} revisión${revisiones===1?"":"es"} pendiente${revisiones===1?"":"s"}`:"✓ 0 revisiones pendientes"}<br>${errores?`⚠ ${errores} error${errores===1?"":"es"} pendiente${errores===1?"":"s"}`:"✓ 0 errores pendientes"}<br><span style="font-size:11px">${detalle}</span></div>`;
-  }
+  const detalle=`UES: ${uRev+uErr} · RyR: ${rRev+rErr}`;
+  el.innerHTML=`<div class="alert ${total?"warn":"ok"}">${total} registro(s) sin contrastar<br><span style="font-size:11px">${detalle}. Ingresá para consultar la clasificación actual. Este conteo no representa incidencias activas confirmadas.</span></div>`;
 
   const parcial=uesRes.status!=="fulfilled"||ryrRes.status!=="fulfilled";
   top.innerHTML=parcial
     ?'<span class="dot yellow"></span><span>Conexión parcial UES / RyR</span>'
     :'<span class="dot green"></span><span>UES + RyR conectados</span>';
-  document.title=total?`(${total}) GoCargo / UES / RyR`:'GoCargo / UES / RyR — Torre de control';
+  document.title='GoCargo / UES / RyR — Torre de control';
 }
 consultarConteo();
 document.getElementById("password").addEventListener("keydown",e=>{if(e.key==="Enter")login()});
@@ -537,8 +534,8 @@ function metric(key,label,value,cls="",sub=""){
 
 function providerMetricSub(key){
   const u=DASHBOARD?._ues?.metrics||{},r=DASHBOARD?._ryr?.metrics||{};
-  const uHas=Object.prototype.hasOwnProperty.call(u,key)||(key==="erroresPendientes"&&Object.prototype.hasOwnProperty.call(u,"errores24h"));
-  const rHas=Object.prototype.hasOwnProperty.call(r,key)||(key==="erroresPendientes"&&Object.prototype.hasOwnProperty.call(r,"errores24h"));
+  const uHas=u[key]!=null||(key==="erroresPendientes"&&u.errores24h!=null);
+  const rHas=r[key]!=null||(key==="erroresPendientes"&&r.errores24h!=null);
   const uv=key==="erroresPendientes"?num(u.erroresPendientes??u.errores24h):num(u[key]);
   const rv=key==="erroresPendientes"?num(r.erroresPendientes??r.errores24h):num(r[key]);
   return `UES ${uHas?uv:"—"} · RyR ${rHas?rv:"—"}`;
@@ -563,12 +560,8 @@ async function cargarDashboard(silent=false){
     // count es la misma fuente pública que se ve antes del login. Solo se usa
     // como fallback si al dashboard de un proveedor le faltan estos contadores;
     // así no duplicamos consultas live a SendGround en cada refresco normal.
-    const necesitaCountU=!Object.prototype.hasOwnProperty.call(um,"abiertos")||
-      !Object.prototype.hasOwnProperty.call(um,"revisionPendiente")||
-      !Object.prototype.hasOwnProperty.call(um,"erroresPendientes");
-    const necesitaCountR=!Object.prototype.hasOwnProperty.call(rm,"abiertos")||
-      !Object.prototype.hasOwnProperty.call(rm,"revisionPendiente")||
-      !Object.prototype.hasOwnProperty.call(rm,"erroresPendientes");
+    const necesitaCountU=!Object.prototype.hasOwnProperty.call(um,"abiertos");
+    const necesitaCountR=!Object.prototype.hasOwnProperty.call(rm,"abiertos");
     const [uesCountRes,ryrCountRes]=await Promise.all([
       necesitaCountU?Promise.resolve(apiProvider("UES","count")).then(value=>({ok:true,value})).catch(error=>({ok:false,error})):Promise.resolve(null),
       necesitaCountR?Promise.resolve(apiProvider("RYR","count")).then(value=>({ok:true,value})).catch(error=>({ok:false,error})):Promise.resolve(null)
@@ -579,11 +572,13 @@ async function cargarDashboard(silent=false){
     const uc=uesCountRes?.ok?uesCountRes.value:(PUBLIC_COUNTS.UES||{});
     const rc=ryrCountRes?.ok?ryrCountRes.value:(PUBLIC_COUNTS.RYR||{});
     if(!Object.prototype.hasOwnProperty.call(um,"abiertos")&&uc?.abiertos!==undefined)um.abiertos=num(uc.abiertos);
-    if(!Object.prototype.hasOwnProperty.call(um,"revisionPendiente")&&(uc?.revisionPendiente!==undefined||uc?.count!==undefined))um.revisionPendiente=num(uc.revisionPendiente??uc.count);
-    if(!Object.prototype.hasOwnProperty.call(um,"erroresPendientes")&&(uc?.erroresPendientes!==undefined||uc?.errores24h!==undefined))um.erroresPendientes=num(uc.erroresPendientes??uc.errores24h);
+    // Never substitute a raw public count for authenticated classification.
+    if(um.revisionPendiente==null)um.revisionPendiente=null;
+    if(um.erroresPendientes==null)um.erroresPendientes=null;
     if(!Object.prototype.hasOwnProperty.call(rm,"abiertos")&&rc?.abiertos!==undefined)rm.abiertos=num(rc.abiertos);
-    if(!Object.prototype.hasOwnProperty.call(rm,"revisionPendiente")&&(rc?.revisionPendiente!==undefined||rc?.count!==undefined))rm.revisionPendiente=num(rc.revisionPendiente??rc.count);
-    if(!Object.prototype.hasOwnProperty.call(rm,"erroresPendientes")&&(rc?.erroresPendientes!==undefined||rc?.errores24h!==undefined))rm.erroresPendientes=num(rc.erroresPendientes??rc.errores24h);
+    // Never substitute a raw public count for authenticated classification.
+    if(rm.revisionPendiente==null)rm.revisionPendiente=null;
+    if(rm.erroresPendientes==null)rm.erroresPendientes=null;
 
     u.metrics=um;
     r.metrics=rm;
@@ -591,6 +586,7 @@ async function cargarDashboard(silent=false){
     const combine=(key,alias=null)=>{
       const uk=um[key]??(alias?um[alias]:undefined);
       const rk=rm[key]??(alias?rm[alias]:undefined);
+      if(["revisionPendiente","erroresPendientes","errores24h","avisosPorVerificar","conciliacionAdministrativa","avisosSuperados"].includes(key)&&(uk==null||rk==null))return null;
       return num(uk)+num(rk);
     };
 
@@ -610,6 +606,9 @@ async function cargarDashboard(silent=false){
         revisionPendiente:combine("revisionPendiente"),
         erroresPendientes:combine("erroresPendientes","errores24h"),
         errores24h:combine("erroresPendientes","errores24h"),
+        avisosPorVerificar:combine("avisosPorVerificar"),
+        conciliacionAdministrativa:combine("conciliacionAdministrativa"),
+        avisosSuperados:combine("avisosSuperados"),
         webhooksRecibidosHoy:combine("webhooksRecibidosHoy"),
         entregasSinPodHoy:combine("entregasSinPodHoy")
       }
@@ -655,14 +654,27 @@ function ryrComponentSchedule(key,r){
 function renderDashboard(){
   const m=DASHBOARD.metrics||{};
   document.getElementById("metrics").innerHTML=[
-    metric("abiertos","Pedidos abiertos",m.abiertos||0,"",providerMetricSub("abiertos")),
+    metric("abiertos","Vínculos abiertos (registro)",m.abiertos||0,"",providerMetricSub("abiertos")),
     metric("entregadosHoy","Entregados hoy",m.entregadosHoy||0,"ok",providerMetricSub("entregadosHoy")),
-    metric("revisionPendiente","Revisión pendiente",m.revisionPendiente||0,(m.revisionPendiente||0)?"warn":"",providerMetricSub("revisionPendiente")),
-    metric("erroresPendientes","Errores pendientes",num(m.erroresPendientes??m.errores24h),num(m.erroresPendientes??m.errores24h)?"err":"",providerMetricSub("erroresPendientes")),
+    metric("revisionPendiente","Órdenes con registros operativos",m.revisionPendiente??"—",(m.revisionPendiente||0)?"warn":"",providerMetricSub("revisionPendiente")),
+    metric("avisosPorVerificar","Avisos por comprobar",m.avisosPorVerificar??"—","",providerMetricSub("avisosPorVerificar")),
+    metric("conciliacionAdministrativa","Conciliación administrativa",m.conciliacionAdministrativa??"—","",providerMetricSub("conciliacionAdministrativa")),
+    metric("avisosSuperados","Avisos de estancamiento superados",m.avisosSuperados??"—","ok",providerMetricSub("avisosSuperados")),
     metric("webhooksHoy","Webhooks recibidos hoy",m.webhooksRecibidosHoy||0,"",providerMetricSub("webhooksRecibidosHoy")),
     metric("entregasSinPodHoy","Entregas sin POD",m.entregasSinPodHoy||0,(m.entregasSinPodHoy||0)?"warn":"",providerMetricSub("entregasSinPodHoy"))
   ].join("");
 
+  const coverage=document.getElementById("classificationCoverage");
+  if(coverage){
+    const fragments=["UES","RYR"].map(p=>{
+      const data=p==="UES"?DASHBOARD._ues:DASHBOARD._ryr;
+      const v=data?.clasificacionCobertura?.contraste_local;
+      if(!v)return p+": contraste no disponible";
+      const partial=v.ordenes_sin_contrastar?.length>0||v.ordenes_indeterminadas>0;
+      return p+": "+v.ordenes_consultadas+"/"+v.ordenes_candidatas+" ORD contrastadas"+(partial?" (muestra parcial)":"");
+    });
+    coverage.textContent=fragments.join(" · ")+" · Las categorías pueden coincidir en una ORD; no sumarlas como repartos pendientes. Los avisos sin prueba quedan por comprobar; las entregas locales completadas pasan a conciliación administrativa.";
+  }
   let anyRed=false;
   const cards=[];
 
@@ -707,14 +719,14 @@ function renderDashboard(){
     const rAbiertos=num(rm.abiertos);
     const providerOk=DASHBOARD._providerStatus?.RYR;
     const providerPartial=!!DASHBOARD._providerDegraded?.RYR;
-    const st=!providerOk?{c:"yellow",t:"Sin conexión"}:rErr?{c:"red",t:"Requiere atención"}:rRev?{c:"yellow",t:"Atención"}:providerPartial?{c:"yellow",t:"Datos parciales"}:{c:"green",t:"Operativo"};
+    const st=!providerOk?{c:"yellow",t:"Sin conexión"}:rRev?{c:"yellow",t:"Registros pendientes"}:providerPartial||rErr?{c:"yellow",t:"Por verificar"}:{c:"green",t:"Operativo"};
     if(st.c==="red")anyRed=true;
     cards.push(`<div class="card health-card clickable-card" role="button" tabindex="0" onclick="abrirResumenRyr()" onkeydown="if(event.key==='Enter'||event.key===' '){event.preventDefault();abrirResumenRyr()}"><div class="health-head"><span class="dot ${st.c}"></span>Procesos RyR<span class="badge ${st.c}">${st.t}</span><span class="badge green provider-chip">RyR</span></div><div class="health-meta">${providerOk?`Pedidos abiertos: <b>${rAbiertos}</b><br>Revisiones pendientes: <b>${rRev}</b><br>Errores pendientes: <b>${rErr}</b>`:"La Torre no pudo consultar ryr-admin en esta actualización."}</div><div class="muted" style="font-size:11px;margin-top:7px">${providerOk?(providerPartial?"ryr-admin respondió parcialmente; se muestran solo los datos disponibles.":"ryr-admin no expone telemetría por componente en esta respuesta; se muestra el estado operativo disponible."):"UES continúa funcionando de forma independiente."}</div></div>`);
   }
 
   document.getElementById("health").innerHTML=cards.join("");
 
-  const warn=(m.revisionPendiente||0)>0||num(m.erroresPendientes??m.errores24h)>0||(m.entregasSinPodHoy||0)>0;
+  const warn=(m.revisionPendiente||0)>0||(m.entregasSinPodHoy||0)>0;
   const ps=DASHBOARD._providerStatus||{UES:true,RYR:true};
   const degraded=DASHBOARD._providerDegraded||{};
   const parcial=!ps.UES||!ps.RYR||degraded.UES||degraded.RYR;
@@ -723,7 +735,7 @@ function renderDashboard(){
     :parcial
       ?'<span class="dot yellow"></span><span>Conexión parcial UES / RyR</span>'
       :warn
-        ?'<span class="dot yellow"></span><span>Operativo con alertas</span>'
+        ?'<span class="dot yellow"></span><span>Registros operativos pendientes</span>'
         :'<span class="dot green"></span><span>UES + RyR operativos</span>';
 }
 
@@ -759,6 +771,12 @@ function renderListaMetrica(data){
 function abrirRegistroMetrica(i){
   const r=METRIC_ROWS[i];if(!r)return;
   CURRENT_METRIC_ROW=r;
+  if(r.clasificacionSoloLectura===true){
+    const records=Array.isArray(r.registros)?r.registros:[];
+    abrirModalBase(r.code||r.query||"Registro",'<span class="badge gray">Solo lectura</span>',true);
+    document.getElementById("detailBody").innerHTML=`<div class="card detail-card"><div class="detail-title">${esc(r.title||"Clasificación de incidencia")}</div><p>${esc(r.subtitle||"")}</p><div class="muted">Registros originales conservados. No ejecuta reparación ni descarta avisos.</div>${records.map(x=>`<div class="event-note" style="margin-top:10px"><b>${esc(x.evento||x.tipo||"Registro")} · #${esc(x.id)}</b><br>${esc(x.detalle||"")}</div>`).join("")}</div>`;
+    return;
+  }
   String(r.provider||"UES").toUpperCase()==="RYR"
     ?abrirDetalleRyr(r,true)
     :abrirDetalle(rowLookup(r),true);
@@ -772,11 +790,11 @@ function abrirDetalleRyr(r,preserveMetric=false){
   const motivo=String(r.subtitle||r.motivo||r.error||"");
   const source=String(r.source_type||r.tipo||"");
   const id=Number(r.source_id||r.id||0);
-  const resolvable=r.resolvable===true||source==="revision";
+  const resolvable=r.clasificacionSoloLectura!==true&&(r.resolvable===true||source==="revision");
   const esDatos=esCasoDatosRyr(r);
   const faltantes=faltantesReview(r);
   const live=Array.isArray(r.faltantes_actuales);
-  const dismissButton=r.dismissible===true?'<button class="btn danger small" style="margin-top:12px;margin-left:8px" onclick="descartarAvisoActual()">Descartar</button>':"";
+  const dismissButton=r.clasificacionSoloLectura!==true&&r.dismissible===true?'<button class="btn danger small" style="margin-top:12px;margin-left:8px" onclick="descartarAvisoActual()">Descartar</button>':"";
   const liveBox=esDatos&&id>0?`<div class="alert ${faltantes.length?"warn":"ok"}" style="margin-top:12px"><b>Datos actuales de SendGround</b><br>${faltantes.length?`Faltan: ${esc(faltantes.join(", "))}`:"Los datos obligatorios ya están correctos."}${live?'<br><span class="muted" style="font-size:11px">Verificado en vivo contra SendGround.</span>':""}</div>`:"";
   const resolveButton=!esDatos&&resolvable&&id>0?`<button class="btn secondary small" style="margin-top:12px" onclick="resolverCaso('RYR',${id},'${esc(code)}')">Marcar resuelto</button>`:"";
   const info=!resolveButton?`<div class="muted" style="font-size:11px;margin-top:12px">${esDatos?"Los casos de datos se resuelven corrigiendo/verificando SendGround, no marcándolos manualmente.":"Los estados automáticos de RyR se actualizan desde su propia integración."}</div>`:"";
@@ -804,6 +822,10 @@ async function abrirMetrica(kind,label){
   const rAvailable=r.status==="fulfilled"&&r.value?.available!==false;
   const ur=uAvailable?(u.value.rows||[]).map(x=>({...x,provider:"UES"})):[];
   const rr=rAvailable?(r.value.rows||[]).map(x=>({...x,provider:"RYR"})):[];
+  for(const [p,res] of [["UES",u],["RyR",r]]){
+    const v=res.status==="fulfilled"?res.value?.cobertura?.contraste_local:null;
+    if(v&&(v.ordenes_sin_contrastar?.length||v.ordenes_indeterminadas))warnings.push(p+": contraste "+v.ordenes_consultadas+"/"+v.ordenes_candidatas+" ORD; quedan registros sin confirmar.");
+  }
   const total=(uAvailable?num(u.value.total??ur.length):0)+(rAvailable?num(r.value.total??rr.length):0);
   const rows=[...ur,...rr].sort((a,b)=>new Date(b.date||b.updated_at||b.created_at||0)-new Date(a.date||a.updated_at||a.created_at||0));
   renderListaMetrica({total,rows,warnings});
@@ -867,17 +889,14 @@ async function cargarReviews(silent=false){
     // Fuente única de "Revisión pendiente": el mismo dashboard-list que
     // alimenta la tarjeta. Así el contador y el listado nunca se pisan entre sí.
     const [u,r]=await Promise.allSettled([
-      apiProvider("UES","dashboard-list",{query:{kind:"revisionPendiente"}}),
-      apiProvider("RYR","dashboard-list",{query:{kind:"revisionPendiente"}})
+      apiProvider("UES","dashboard-classification"),
+      apiProvider("RYR","dashboard-classification")
     ]);
     if(u.status==="rejected"&&r.status==="rejected")throw u.reason||r.reason;
 
-    const urRaw=u.status==="fulfilled"
-      ?(Array.isArray(u.value)?u.value:(Array.isArray(u.value?.rows)?u.value.rows:[]))
-      :[];
-    const rrRaw=r.status==="fulfilled"
-      ?(Array.isArray(r.value)?r.value:(Array.isArray(r.value?.rows)?r.value.rows:[]))
-      :[];
+    CLASSIFIED_PANEL={UES:u.status==="fulfilled"?u.value:null,RYR:r.status==="fulfilled"?r.value:null};
+    const urRaw=CLASSIFIED_PANEL.UES?.lists?.revisionPendiente??[];
+    const rrRaw=CLASSIFIED_PANEL.RYR?.lists?.revisionPendiente??[];
 
     const urBase=urRaw.map(x=>{
       const source=String(x.source_type||"revision");
@@ -916,19 +935,25 @@ async function cargarReviews(silent=false){
     REVIEWS=[...urBase,...rrBase].map(copyDiagCache)
       .sort((a,b)=>new Date(a.created_at||0)-new Date(b.created_at||0));
 
-    // Sincronizar la tarjeta con exactamente los registros que la lista muestra.
-    // Las alertas operativas (p.ej. Entrega sin asignar) SON revisiones pendientes.
+    // The categorized snapshot is the single source for all classified counts.
     if(DASHBOARD?.metrics){
-      const uRev=urBase.length;
-      const rRev=rrBase.length;
-      DASHBOARD.metrics.revisionPendiente=uRev+rRev;
-      if(DASHBOARD._ues?.metrics)DASHBOARD._ues.metrics.revisionPendiente=uRev;
-      if(DASHBOARD._ryr?.metrics)DASHBOARD._ryr.metrics.revisionPendiente=rRev;
+      for(const p of ["UES","RYR"]){
+        const provider=p==="UES"?DASHBOARD._ues:DASHBOARD._ryr;
+        const snap=CLASSIFIED_PANEL[p];
+        if(provider){provider.metrics=provider.metrics||{};provider.clasificacionCobertura=snap?.cobertura??null;provider.clasificacionDisponible=!!snap;
+          for(const k of ["revisionPendiente","erroresPendientes","errores24h","avisosPorVerificar","conciliacionAdministrativa","avisosSuperados"])
+            provider.metrics[k]=snap?.metrics?.[k]??null;
+        }
+      }
+      for(const k of ["revisionPendiente","erroresPendientes","errores24h","avisosPorVerificar","conciliacionAdministrativa","avisosSuperados"]){
+        const a=CLASSIFIED_PANEL.UES?.metrics?.[k],b=CLASSIFIED_PANEL.RYR?.metrics?.[k];
+        DASHBOARD.metrics[k]=a==null||b==null?null:Number(a)+Number(b);
+      }
       renderDashboard();
     }
 
     renderReviews();
-    document.getElementById("reviewCount").textContent=REVIEWS.length;
+    document.getElementById("reviewCount").textContent=REVIEWS.length+(u.status==="rejected"||r.status==="rejected"?" · parcial":"");
     if(!PASSWORD)consultarConteo();
     return {ok:true,providers:{UES:u.status==="fulfilled",RYR:r.status==="fulfilled"},count:REVIEWS.length};
   }catch(e){
@@ -1045,6 +1070,10 @@ function renderReviews(){
     const provider=String(r.provider||"UES").toUpperCase();
     const pcls=provider==="RYR"?"green":"blue";
     const ageC=ageClass(r.created_at);
+    if(r.clasificacionSoloLectura===true){
+      const records=Array.isArray(r.registros)?r.registros:[];
+      return `<div class="card review"><div><span class="badge ${pcls}">${provider}</span><div class="review-code mono">${esc(r.order_code||"—")}</div><div class="review-event">${esc(r.evento||"Registro por verificar")}</div></div><div><div class="review-motivo">${esc(r.motivo||"")}</div><div class="muted" style="font-size:11px;margin-top:5px">Solo lectura · ${records.length} registro(s) asociado(s)</div>${records.length?`<details><summary>Ver registros</summary>${records.map(x=>`<div style="margin-top:7px"><b>${esc(x.evento||x.tipo||"Registro")} · #${esc(x.id)}</b><div class="muted">${esc(x.detalle||"")}</div></div>`).join("")}</details>`:""}</div></div>`;
+    }
 
     if(provider==="RYR"){
       const key=`ryr-${r.id}`;
@@ -2435,6 +2464,9 @@ function refreshOrderCode(row){
   return /^ORD[A-Z0-9_-]+$/.test(code)?code:"";
 }
 function requiresManualReview(row){
+  // Classified historical, uncertain or synchronization records are read-only.
+  // Never run assignment/reprocess on them by clicking refresh.
+  if(row?.clasificacionSoloLectura===true||row?.clasificacion!=="revisionPendiente"||row?.evidencia_local?.estado!=="orden_no_entregada_confirmada")return true;
   const current=norm(row?.evento||row?.title||row?.subtitle||"");
   const detail=norm([row?.title,row?.subtitle,row?.motivo,row?.evento,row?.error,row?.detail]
     .filter(Boolean).join(" "));
@@ -2464,7 +2496,7 @@ async function refrescarTodo(){
   if(status)status.textContent="Seleccionando incidencias pendientes…";
   if(report){report.classList.remove("hidden");report.innerHTML='<div class="card" style="padding:14px">Verificando incidencias y reparando asignaciones seguras…</div>';}
   try{
-    const kinds=["erroresPendientes","revisionPendiente"];
+    const kinds=["avisosPorVerificar","revisionPendiente"];
     const requests=await Promise.allSettled(
       ["UES","RYR"].flatMap(provider=>kinds.map(kind=>
         apiProvider(provider,"dashboard-list",{query:{kind}})
@@ -2482,6 +2514,7 @@ async function refrescarTodo(){
       const rows=Array.isArray(result.value?.rows)?result.value.rows:[];
       sourceCount+=rows.length;
       for(const row of rows){
+        if(row.clasificacionSoloLectura===true||kind==="avisosPorVerificar")continue;
         const code=refreshOrderCode(row);
         if(!code)continue;
         const key=provider+":"+code;

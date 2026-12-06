@@ -119,6 +119,11 @@ body:has(#login:not(.hidden)) .container{min-height:100vh;min-height:100dvh;disp
     <div id="metrics" class="metrics"></div>
     <div id="classificationCoverage" class="muted" style="font-size:12px;line-height:1.5;margin:-4px 0 14px" aria-live="polite"></div>
     <div id="health" class="health-grid"></div>
+    <details class="card" style="padding:12px 16px;margin:0 0 14px">
+      <summary style="cursor:pointer;font-weight:700;color:var(--muted)">Historial y avisos sin confirmar (solo consulta)</summary>
+      <p class="muted" style="font-size:12px;margin:10px 0">No son incidencias activas confirmadas. Criterio de Dirección: alertar por falta de movimiento solo después de 72 horas desde el último cambio real de estado verificado. Los registros originales siguen disponibles para auditoría.</p>
+      <div id="historicalMetrics" class="metrics"></div>
+    </details>
 
     <div class="card search-card">
       <div class="search-row"><input id="globalSearch" class="input" placeholder="Buscar ORD…, guía UES, orden RyR o tracking…" onkeydown="if(event.key==='Enter') buscarGlobal()" /><button class="btn primary" onclick="buscarGlobal()">Buscar</button></div>
@@ -657,11 +662,15 @@ function renderDashboard(){
     metric("abiertos","Vínculos abiertos (registro)",m.abiertos||0,"",providerMetricSub("abiertos")),
     metric("entregadosHoy","Entregados hoy",m.entregadosHoy||0,"ok",providerMetricSub("entregadosHoy")),
     metric("revisionPendiente","Órdenes con registros operativos",m.revisionPendiente??"—",(m.revisionPendiente||0)?"warn":"",providerMetricSub("revisionPendiente")),
-    metric("avisosPorVerificar","Avisos por comprobar",m.avisosPorVerificar??"—","",providerMetricSub("avisosPorVerificar")),
     metric("conciliacionAdministrativa","Conciliación administrativa",m.conciliacionAdministrativa??"—","",providerMetricSub("conciliacionAdministrativa")),
-    metric("avisosSuperados","Avisos de estancamiento superados",m.avisosSuperados??"—","ok",providerMetricSub("avisosSuperados")),
     metric("webhooksHoy","Webhooks recibidos hoy",m.webhooksRecibidosHoy||0,"",providerMetricSub("webhooksRecibidosHoy")),
     metric("entregasSinPodHoy","Entregas sin POD",m.entregasSinPodHoy||0,(m.entregasSinPodHoy||0)?"warn":"",providerMetricSub("entregasSinPodHoy"))
+  ].join("");
+
+  const historical=document.getElementById("historicalMetrics");
+  if(historical)historical.innerHTML=[
+    metric("avisosPorVerificar","Registros sin confirmar",m.avisosPorVerificar??"—","",providerMetricSub("avisosPorVerificar")),
+    metric("avisosSuperados","Registros históricos superados",m.avisosSuperados??"—","",providerMetricSub("avisosSuperados"))
   ].join("");
 
   const coverage=document.getElementById("classificationCoverage");
@@ -2496,7 +2505,7 @@ async function refrescarTodo(){
   if(status)status.textContent="Seleccionando incidencias pendientes…";
   if(report){report.classList.remove("hidden");report.innerHTML='<div class="card" style="padding:14px">Verificando incidencias y reparando asignaciones seguras…</div>';}
   try{
-    const kinds=["avisosPorVerificar","revisionPendiente"];
+    const kinds=["revisionPendiente"];
     const requests=await Promise.allSettled(
       ["UES","RYR"].flatMap(provider=>kinds.map(kind=>
         apiProvider(provider,"dashboard-list",{query:{kind}})
@@ -2506,7 +2515,7 @@ async function refrescarTodo(){
     const warnings=[];
     let sourceCount=0;
     requests.forEach((result,i)=>{
-      const provider=i<2?"UES":"RYR",kind=kinds[i%2];
+      const provider=["UES","RYR"][Math.floor(i/kinds.length)],kind=kinds[i%kinds.length];
       if(result.status!=="fulfilled"){
         warnings.push(provider+" "+kind+": "+(result.reason?.message||"no disponible"));
         return;

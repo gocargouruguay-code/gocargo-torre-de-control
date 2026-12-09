@@ -117,11 +117,12 @@ body:has(#login:not(.hidden)) .container{min-height:100vh;min-height:100dvh;disp
     <div id="refreshErrorResults" class="hidden" aria-live="polite" style="margin-bottom:16px"></div>
 
     <div id="metrics" class="metrics"></div>
-    <details class="card" style="padding:12px 16px;margin:0 0 14px"><summary style="cursor:pointer;font-weight:700;color:var(--muted)">Actividad e historial técnico</summary>
-    <div id="classificationCoverage" class="muted" style="font-size:12px;line-height:1.5;margin:-4px 0 14px" aria-live="polite"></div>
-    <div id="health" class="health-grid"></div>
+    <section aria-labelledby="technicalActivityTitle" style="margin:0 0 14px">
+      <div class="section-head" style="margin-top:0"><h2 id="technicalActivityTitle">Actividad e historial técnico</h2></div>
       <div id="historicalMetrics" class="metrics"></div>
-    </details>
+      <div id="classificationCoverage" class="muted" style="font-size:12px;line-height:1.5;margin:0 0 14px" aria-live="polite"></div>
+      <div id="health" class="health-grid"></div>
+    </section>
 
     <div class="card search-card">
       <div class="search-row"><input id="globalSearch" class="input" placeholder="Buscar ORD…, guía UES, orden RyR o tracking…" onkeydown="if(event.key==='Enter') buscarGlobal()" /><button class="btn primary" onclick="buscarGlobal()">Buscar</button></div>
